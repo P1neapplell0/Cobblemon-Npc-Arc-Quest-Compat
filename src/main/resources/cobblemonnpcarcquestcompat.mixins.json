@@ -1,0 +1,27 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.p1nero.cobblemonnpcarcquestcompat.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "CobblemonDialogueManagerMixin",
+    "CobblemonActiveDialogueMixin",
+    "ArcQuestNetworkMixin",
+    "ArcQuestDialogueSessionManagerMixin",
+    "DialogueSessionManagerAccessors",
+    "DialogueSessionAccessors"
+  ],
+  "client": [
+    "ArcQuestNetworkClientMixin",
+    "CobblemonDialogueOpenedHandlerMixin",
+    "CobblemonDialogueClosedHandlerMixin",
+    "ArcQuestDialogueScreenMixin",
+    "ScreenAccessors"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "overwrites": {
+    "requireAnnotations": true
+  }
+}
