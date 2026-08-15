@@ -100,7 +100,7 @@ sourceSets.main.resources { srcDir 'src/generated/resources' }
 
 dependencies {
     // These are the same local development artifacts used by the reference project.
-    implementation 'libs:kotlinforforge:5.11.0-all'
+    implementation 'libs:kotlinforforge:5.12.0-all'
     implementation 'libs:Cobblemon-neoforge-1.7.3+1.21.1'
     implementation 'libs:arc_quest-1.21.1-1.0'
 

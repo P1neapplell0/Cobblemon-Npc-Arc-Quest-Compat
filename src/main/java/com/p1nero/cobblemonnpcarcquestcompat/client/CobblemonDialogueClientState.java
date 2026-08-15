@@ -21,12 +21,14 @@ import java.util.function.Function;
 /** Client-side copy of the input token from Cobblemon's suppressed packet. */
 public final class CobblemonDialogueClientState {
     private static final Logger LOGGER = LoggerFactory.getLogger("CobblemonNpcArcQuestCompat");
+    private static volatile boolean active;
     private static volatile UUID textInputId;
 
     private CobblemonDialogueClientState() {
     }
 
     public static void capture(DialogueOpenedPacket packet) {
+        active = true;
         DialogueInputDTO input = packet.getDialogueDTO().getDialogueInput();
         if (input != null && input.getInputType() == DialogueInputDTO.InputType.TEXT) {
             textInputId = input.getInputId();
@@ -82,7 +84,12 @@ public final class CobblemonDialogueClientState {
     }
 
     public static void clear() {
+        active = false;
         textInputId = null;
+    }
+
+    public static boolean isActive() {
+        return active;
     }
 
     public static boolean hasTextInput() {

@@ -25,6 +25,7 @@ import org.arcadia.arc_quest.dialogue.api.DialogueTree;
 import org.arcadia.arc_quest.dialogue.api.RegisteredConditions;
 import org.arcadia.arc_quest.dialogue.runtime.DialogueSession;
 import org.arcadia.arc_quest.dialogue.runtime.DialogueSessionManager;
+import org.arcadia.arc_quest.npc.spec.NpcInteractionPolicy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import com.p1nero.cobblemonnpcarcquestcompat.mixin.DialogueSessionAccessors;
@@ -40,6 +41,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
+import java.lang.reflect.Method;
 
 /**
  * Adapts the live Cobblemon dialogue state machine to an Arc Quest dialogue
@@ -74,7 +76,8 @@ public final class CobblemonDialogueBridge {
                         .invokeStartDialogue(player, active.getNpc(), state.tree,
                                 new DialogueContext()
                                         .put("playerName", player.getName().getString())
-                                        .put("npcName", active.getNpc() == null ? "" : active.getNpc().getDisplayName().getString()));
+                                        .put("npcName", active.getNpc() == null ? "" : active.getNpc().getDisplayName().getString()),
+                                NpcInteractionPolicy.PARALLEL_PRIVATE);
             } finally {
                 REPLACING_ARC_SESSION.remove(player.getUUID());
             }
@@ -119,7 +122,7 @@ public final class CobblemonDialogueBridge {
             if (net.neoforged.fml.loading.FMLEnvironment.dist.isDedicatedServer()) {
                 sendNodeToClient(session, false);
             } else {
-                arcQuestManager().invokeSendNodeToClient(session, false);
+                sendNodeThroughArcQuest(session, false);
             }
         } catch (Throwable error) {
             LOGGER.error("Failed to update Arc Quest dialogue page for {}", active.getPlayerEntity().getGameProfile().getName(), error);
@@ -170,7 +173,7 @@ public final class CobblemonDialogueBridge {
         if (session == null || session.getCurrentNode() == null) return;
         Component speaker = session.processDialogueText(session.getCurrentNode().speaker());
         if (speaker == null || speaker.getString().isBlank()) speaker = Component.empty();
-        Component text = session.processDialogueText(session.getCurrentNode().text());
+        Component text = ensureRenderableText(session.processDialogueText(session.getCurrentNode().text()));
         List<org.arcadia.arc_quest.dialogue.api.DialogueChoice> visible = session.getVisibleChoices();
         Component[] choices = new Component[visible.size()];
         for (int i = 0; i < visible.size(); i++) choices[i] = session.processDialogueText(visible.get(i).text());
@@ -184,6 +187,27 @@ public final class CobblemonDialogueBridge {
 
     public static void sendClose(ServerPlayer player) {
         PacketDistributor.sendToPlayer(player, CompatDialoguePacket.closePacket());
+    }
+
+    /**
+     * Arc Quest 1.0 has shipped both two- and three-argument versions of this
+     * private method. Resolve the available signature at runtime so the
+     * compatibility mod does not fail during Mixin application or class load.
+     */
+    private static void sendNodeThroughArcQuest(DialogueSession session, boolean openMode) throws Exception {
+        DialogueSessionManager manager = DialogueSessionManager.INSTANCE;
+        Method method;
+        try {
+            method = DialogueSessionManager.class.getDeclaredMethod(
+                    "sendNodeToClient", DialogueSession.class, boolean.class, boolean.class);
+            method.setAccessible(true);
+            method.invoke(manager, session, openMode, true);
+        } catch (NoSuchMethodException legacy) {
+            method = DialogueSessionManager.class.getDeclaredMethod(
+                    "sendNodeToClient", DialogueSession.class, boolean.class);
+            method.setAccessible(true);
+            method.invoke(manager, session, openMode);
+        }
     }
 
     /** Called when a LambdaAction from an Arc Quest choice is selected. */
@@ -250,7 +274,12 @@ public final class CobblemonDialogueBridge {
             result.append(componentOf(line, active));
             first = false;
         }
-        return result;
+        return ensureRenderableText(result);
+    }
+
+    /** Arc Quest assumes every rendered dialogue body has at least one wrapped line. */
+    private static Component ensureRenderableText(Component text) {
+        return text == null || text.getString().isBlank() ? Component.literal(" ") : text;
     }
 
     private static Component pageSpeaker(DialoguePage page, ActiveDialogue active) {
@@ -308,11 +337,11 @@ public final class CobblemonDialogueBridge {
         List<DialoguePage> pages = dialogue.getPages();
         if (pages.isEmpty()) {
             DialogueNode empty = DialogueNode.builder("page_0")
-                    .speaker("").text("").autoNext(HOLDING_NODE).delay(Integer.MAX_VALUE).build();
+                    .speaker("").text(" ").autoNext(HOLDING_NODE).delay(Integer.MAX_VALUE).build();
             DialogueNode holding = DialogueNode.builder(HOLDING_NODE)
-                    .speaker("").text("").autoNext(HOLDING_NODE).delay(Integer.MAX_VALUE).build();
+                    .speaker("").text(" ").autoNext(HOLDING_NODE).delay(Integer.MAX_VALUE).build();
             return new DialogueTree("cobblemonnpcarcquestcompat:bridge/" + active.getDialogueId(),
-                    org.arcadia.arc_quest.dialogue.api.DialogueText.literal(""), "page_0",
+                    org.arcadia.arc_quest.dialogue.api.DialogueText.literal(" "), "page_0",
                     Map.of("page_0", empty, HOLDING_NODE, holding), null);
         }
 
@@ -366,14 +395,14 @@ public final class CobblemonDialogueBridge {
 
         DialogueNode holding = DialogueNode.builder(HOLDING_NODE)
                 .speaker(org.arcadia.arc_quest.dialogue.api.DialogueText.literal(""))
-                .text(org.arcadia.arc_quest.dialogue.api.DialogueText.literal(""))
+                .text(org.arcadia.arc_quest.dialogue.api.DialogueText.literal(" "))
                 .autoNext(HOLDING_NODE)
                 .delay(Integer.MAX_VALUE)
                 .build();
         nodes.put(HOLDING_NODE, holding);
 
         return new DialogueTree("cobblemonnpcarcquestcompat:bridge/" + active.getDialogueId(),
-                org.arcadia.arc_quest.dialogue.api.DialogueText.literal(""),
+                org.arcadia.arc_quest.dialogue.api.DialogueText.literal(" "),
                 pageNodes.get(pages.get(Math.max(0, Math.min(pages.size() - 1, active.getCurrentPageIndex())))), nodes, null);
     }
 

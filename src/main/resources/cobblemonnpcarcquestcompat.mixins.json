@@ -6,13 +6,11 @@
   "mixins": [
     "CobblemonDialogueManagerMixin",
     "CobblemonActiveDialogueMixin",
-    "ArcQuestNetworkMixin",
     "ArcQuestDialogueSessionManagerMixin",
     "DialogueSessionManagerAccessors",
     "DialogueSessionAccessors"
   ],
   "client": [
-    "ArcQuestNetworkClientMixin",
     "CobblemonDialogueOpenedHandlerMixin",
     "CobblemonDialogueClosedHandlerMixin",
     "ArcQuestDialogueScreenMixin",

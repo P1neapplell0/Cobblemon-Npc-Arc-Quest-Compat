@@ -11,8 +11,20 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(DialogueSessionManager.class)
 public abstract class ArcQuestDialogueSessionManagerMixin {
-    @Inject(method = "sendNodeToClient", at = @At("HEAD"), cancellable = true)
-    private void cobblemonNpcArcQuestCompat$sendNode(DialogueSession session, boolean openMode, CallbackInfo ci) {
+    @Inject(method = "sendNodeToClient(Lorg/arcadia/arc_quest/dialogue/runtime/DialogueSession;Z)V",
+            at = @At("HEAD"), cancellable = true, require = 0)
+    private void cobblemonNpcArcQuestCompat$sendNodeLegacy(DialogueSession session, boolean openMode, CallbackInfo ci) {
+        cancelDedicatedNodeSend(session, openMode, ci);
+    }
+
+    @Inject(method = "sendNodeToClient(Lorg/arcadia/arc_quest/dialogue/runtime/DialogueSession;ZZ)V",
+            at = @At("HEAD"), cancellable = true, require = 0)
+    private void cobblemonNpcArcQuestCompat$sendNodeWithTranscript(DialogueSession session, boolean openMode,
+                                                                    boolean includeTranscript, CallbackInfo ci) {
+        cancelDedicatedNodeSend(session, openMode, ci);
+    }
+
+    private void cancelDedicatedNodeSend(DialogueSession session, boolean openMode, CallbackInfo ci) {
         if (net.neoforged.fml.loading.FMLEnvironment.dist.isDedicatedServer()) {
             CobblemonDialogueBridge.sendNodeToClient(session, openMode);
             ci.cancel();

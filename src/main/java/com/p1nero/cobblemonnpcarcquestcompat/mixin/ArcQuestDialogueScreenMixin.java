@@ -6,21 +6,29 @@ import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
 import org.arcadia.arc_quest.client.hud.dialogue.DialogueScreen;
+import org.objectweb.asm.Opcodes;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.util.List;
+
 /** Adds the only Cobblemon input type which Arc Quest does not provide. */
 @Mixin(DialogueScreen.class)
 public abstract class ArcQuestDialogueScreenMixin {
+    @Shadow
+    private List<String> wrappedLines;
+
     @Unique
     private EditBox cobblemonNpcArcQuestCompat$textInput;
 
     @Inject(method = "init", at = @At("TAIL"))
     private void cobblemonNpcArcQuestCompat$init(CallbackInfo ci) {
+        cobblemonNpcArcQuestCompat$ensureWrappedLine();
         cobblemonNpcArcQuestCompat$syncTextInput();
     }
 
@@ -31,7 +39,17 @@ public abstract class ArcQuestDialogueScreenMixin {
             long[] lastSelectTimes, long[] purchaseGameTimes, long[] purchaseDayTimes,
             int[] cooldownTypes, long[] cooldownValues, int[] resetTimeTicks,
             CallbackInfo ci) {
+        cobblemonNpcArcQuestCompat$ensureWrappedLine();
         cobblemonNpcArcQuestCompat$syncTextInput();
+    }
+
+    @Unique
+    private void cobblemonNpcArcQuestCompat$ensureWrappedLine() {
+        if (CobblemonDialogueClientState.isActive()
+                && wrappedLines != null
+                && wrappedLines.isEmpty()) {
+            wrappedLines = List.of("");
+        }
     }
 
     @Unique
@@ -87,8 +105,18 @@ public abstract class ArcQuestDialogueScreenMixin {
         }
     }
 
+    @Inject(method = "render", at = @At(
+            value = "FIELD",
+            target = "Lorg/arcadia/arc_quest/client/hud/dialogue/DialogueScreen;wrappedLines:Ljava/util/List;",
+            opcode = Opcodes.PUTFIELD,
+            shift = At.Shift.AFTER))
+    private void cobblemonNpcArcQuestCompat$guardWrappedLines(
+            GuiGraphics graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
+        cobblemonNpcArcQuestCompat$ensureWrappedLine();
+    }
+
     @Inject(method = "render", at = @At("TAIL"))
-    private void cobblemonNpcArcQuestCompat$render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
+    private void cobblemonNpcArcQuestCompat$renderTextInput(GuiGraphics graphics, int mouseX, int mouseY, float partialTick, CallbackInfo ci) {
         if (cobblemonNpcArcQuestCompat$textInput != null) {
             cobblemonNpcArcQuestCompat$textInput.render(graphics, mouseX, mouseY, partialTick);
         }
