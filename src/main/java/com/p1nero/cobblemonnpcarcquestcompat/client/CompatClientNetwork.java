@@ -9,8 +9,13 @@ import net.neoforged.neoforge.network.handling.IPayloadContext;
 import net.neoforged.neoforge.network.registration.PayloadRegistrar;
 import org.arcadia.arc_quest.client.hud.dialogue.DialogueScreen;
 
+import java.util.Objects;
+
 /** Client registration/handler for the server-safe Arc Quest payload. */
 public final class CompatClientNetwork {
+    private static DialogueScreen activeScreen;
+    private static String activeDialogueId;
+
     private CompatClientNetwork() {
     }
 
@@ -24,13 +29,29 @@ public final class CompatClientNetwork {
         context.enqueueWork(() -> {
             Minecraft minecraft = Minecraft.getInstance();
             if (packet.close()) {
+                DialogueScreen closingScreen = activeScreen;
+                activeScreen = null;
+                activeDialogueId = null;
                 CobblemonDialogueClientState.clear();
-                if (minecraft.screen instanceof DialogueScreen) minecraft.setScreen(null);
+                if (minecraft.screen == closingScreen) minecraft.setScreen(null);
                 return;
             }
             Component[] choices = packet.choices() == null ? new Component[0] : packet.choices();
-            minecraft.setScreen(new DialogueScreen(packet.dialogueId(), packet.speaker(), packet.text(),
-                    choices, packet.terminal(), packet.autoNext(), packet.delayMs(), packet.entityId()));
+            if (minecraft.screen == activeScreen
+                    && activeScreen != null
+                    && Objects.equals(activeDialogueId, packet.dialogueId())) {
+                activeScreen.updateNode(packet.speaker(), packet.text(), choices,
+                        packet.terminal(), packet.autoNext(), packet.delayMs(),
+                        null, null, null, null, null, null);
+                activeScreen.updateEntityId(packet.entityId());
+                return;
+            }
+
+            DialogueScreen screen = new DialogueScreen(packet.dialogueId(), packet.speaker(), packet.text(),
+                    choices, packet.terminal(), packet.autoNext(), packet.delayMs(), packet.entityId());
+            activeScreen = screen;
+            activeDialogueId = packet.dialogueId();
+            minecraft.setScreen(screen);
         });
     }
 }
