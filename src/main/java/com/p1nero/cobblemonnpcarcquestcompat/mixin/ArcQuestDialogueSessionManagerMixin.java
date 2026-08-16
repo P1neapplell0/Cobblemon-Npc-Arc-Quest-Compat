@@ -2,6 +2,7 @@ package com.p1nero.cobblemonnpcarcquestcompat.mixin;
 
 import com.p1nero.cobblemonnpcarcquestcompat.bridge.CobblemonDialogueBridge;
 import net.minecraft.server.level.ServerPlayer;
+import net.neoforged.fml.loading.FMLEnvironment;
 import org.arcadia.arc_quest.dialogue.runtime.DialogueSession;
 import org.arcadia.arc_quest.dialogue.runtime.DialogueSessionManager;
 import org.spongepowered.asm.mixin.Mixin;
@@ -11,12 +12,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(DialogueSessionManager.class)
 public abstract class ArcQuestDialogueSessionManagerMixin {
-    @Inject(method = "sendNodeToClient(Lorg/arcadia/arc_quest/dialogue/runtime/DialogueSession;Z)V",
-            at = @At("HEAD"), cancellable = true, require = 0)
-    private void cobblemonNpcArcQuestCompat$sendNodeLegacy(DialogueSession session, boolean openMode, CallbackInfo ci) {
-        cancelDedicatedNodeSend(session, openMode, ci);
-    }
-
     @Inject(method = "sendNodeToClient(Lorg/arcadia/arc_quest/dialogue/runtime/DialogueSession;ZZ)V",
             at = @At("HEAD"), cancellable = true, require = 0)
     private void cobblemonNpcArcQuestCompat$sendNodeWithTranscript(DialogueSession session, boolean openMode,
@@ -25,7 +20,8 @@ public abstract class ArcQuestDialogueSessionManagerMixin {
     }
 
     private void cancelDedicatedNodeSend(DialogueSession session, boolean openMode, CallbackInfo ci) {
-        if (net.neoforged.fml.loading.FMLEnvironment.dist.isDedicatedServer()) {
+        if (FMLEnvironment.dist.isDedicatedServer()
+                && CobblemonDialogueBridge.owns(session)) {
             CobblemonDialogueBridge.sendNodeToClient(session, openMode);
             ci.cancel();
         }
@@ -33,7 +29,8 @@ public abstract class ArcQuestDialogueSessionManagerMixin {
 
     @Inject(method = "sendClose", at = @At("HEAD"), cancellable = true)
     private void cobblemonNpcArcQuestCompat$sendClose(ServerPlayer player, CallbackInfo ci) {
-        if (net.neoforged.fml.loading.FMLEnvironment.dist.isDedicatedServer()) {
+        if (FMLEnvironment.dist.isDedicatedServer()
+                && CobblemonDialogueBridge.ownsPlayerSession(player)) {
             CobblemonDialogueBridge.sendClose(player);
             ci.cancel();
         }

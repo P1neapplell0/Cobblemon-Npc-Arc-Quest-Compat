@@ -168,6 +168,27 @@ public final class CobblemonDialogueBridge {
         return true;
     }
 
+    /**
+     * Returns whether the Arc Quest session is the rendering session owned by
+     * this bridge. During Arc Quest's initial send, invokeStartDialogue has not
+     * returned yet, so the session is identified by the exact generated tree.
+     */
+    public static boolean owns(DialogueSession session) {
+        if (session == null || session.getPlayer() == null) return false;
+        BridgeSession state = SESSIONS.get(session.getPlayer().getUUID());
+        if (state == null || state.active.getCompletion().isDone()) return false;
+        return state.arcSession == session
+                || (state.arcSession == null && state.tree == session.getTree());
+    }
+
+    /** Returns whether a player's established Arc Quest session belongs to this bridge. */
+    public static boolean ownsPlayerSession(ServerPlayer player) {
+        if (player == null) return false;
+        BridgeSession state = SESSIONS.get(player.getUUID());
+        return state != null && state.arcSession != null
+                && !state.active.getCompletion().isDone();
+    }
+
     /** Sends a node without loading Arc Quest's client-only S2C packet class. */
     public static void sendNodeToClient(DialogueSession session, boolean openMode) {
         if (session == null || session.getCurrentNode() == null) return;
