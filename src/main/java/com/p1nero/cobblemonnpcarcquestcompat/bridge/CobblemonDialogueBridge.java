@@ -11,8 +11,10 @@ import com.cobblemon.mod.common.api.dialogue.input.DialogueOption;
 import com.cobblemon.mod.common.api.dialogue.input.DialogueOptionSetInput;
 import com.cobblemon.mod.common.api.dialogue.input.DialogueTextInput;
 import com.cobblemon.mod.common.api.dialogue.input.ActiveInput;
+import com.p1nero.cobblemonnpcarcquestcompat.CobblemonNpcArcQuestCompatMod;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.server.TickTask;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import org.arcadia.arc_quest.dialogue.api.DialogueAction;
@@ -30,8 +32,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import com.p1nero.cobblemonnpcarcquestcompat.mixin.DialogueSessionAccessors;
 import com.p1nero.cobblemonnpcarcquestcompat.mixin.DialogueSessionManagerAccessors;
-import com.p1nero.cobblemonnpcarcquestcompat.network.CompatDialoguePacket;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -41,7 +41,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiConsumer;
-import java.lang.reflect.Method;
 
 /**
  * Adapts the live Cobblemon dialogue state machine to an Arc Quest dialogue
@@ -53,8 +52,6 @@ public final class CobblemonDialogueBridge {
     private static final String HOLDING_NODE = "__cobblemon_holding";
 
     private static final Map<UUID, BridgeSession> SESSIONS = new ConcurrentHashMap<>();
-    private static final Set<UUID> REPLACING_ARC_SESSION = ConcurrentHashMap.newKeySet();
-    private static final Set<UUID> STOPPING_FROM_COBBLEMON = ConcurrentHashMap.newKeySet();
 
     private CobblemonDialogueBridge() {
     }
@@ -70,17 +67,12 @@ public final class CobblemonDialogueBridge {
         try {
             BridgeSession state = new BridgeSession(active);
             SESSIONS.put(player.getUUID(), state);
-            REPLACING_ARC_SESSION.add(player.getUUID());
-            try {
-                state.arcSession = arcQuestManager()
-                        .invokeStartDialogue(player, active.getNpc(), state.tree,
-                                new DialogueContext()
-                                        .put("playerName", player.getName().getString())
-                                        .put("npcName", active.getNpc() == null ? "" : active.getNpc().getDisplayName().getString()),
-                                NpcInteractionPolicy.PARALLEL_PRIVATE);
-            } finally {
-                REPLACING_ARC_SESSION.remove(player.getUUID());
-            }
+            state.arcSession = arcQuestManager()
+                    .invokeStartDialogue(player, active.getNpc(), state.tree,
+                            new DialogueContext()
+                                    .put("playerName", player.getName().getString())
+                                    .put("npcName", active.getNpc() == null ? "" : active.getNpc().getDisplayName().getString()),
+                            NpcInteractionPolicy.PARALLEL_PRIVATE);
             if (state.arcSession == null) {
                 SESSIONS.remove(player.getUUID(), state);
                 state.dispose();
@@ -119,11 +111,7 @@ public final class CobblemonDialogueBridge {
                 return;
             }
             ((DialogueSessionAccessors) (Object) session).invokeSetCurrentNode(node);
-            if (net.neoforged.fml.loading.FMLEnvironment.dist.isDedicatedServer()) {
-                sendNodeToClient(session, false);
-            } else {
-                sendNodeThroughArcQuest(session, false);
-            }
+            arcQuestManager().invokeSendNodeToClient(session, false, true);
         } catch (Throwable error) {
             LOGGER.error("Failed to update Arc Quest dialogue page for {}", active.getPlayerEntity().getGameProfile().getName(), error);
             start(active);
@@ -137,16 +125,9 @@ public final class CobblemonDialogueBridge {
         if (state == null) return;
 
         state.dispose();
-        STOPPING_FROM_COBBLEMON.add(player.getUUID());
-        try {
-            DialogueSessionManager.INSTANCE.endDialogue(player);
-            if (net.neoforged.fml.loading.FMLEnvironment.dist.isDedicatedServer()) {
-                sendClose(player);
-            } else {
-                arcQuestManager().invokeSendClose(player);
-            }
-        } finally {
-            STOPPING_FROM_COBBLEMON.remove(player.getUUID());
+        DialogueSessionManager manager = DialogueSessionManager.INSTANCE;
+        if (state.arcSession != null && manager.getSession(player) == state.arcSession) {
+            manager.endDialogue(player);
         }
     }
 
@@ -154,91 +135,33 @@ public final class CobblemonDialogueBridge {
      * Arc Quest's auto-advance packet is redirected to Cobblemon's active
      * input. This covers no-input pages and timed auto-continue pages.
      */
-    public static boolean handleAutoAdvance(ServerPlayer player) {
-        BridgeSession state = player == null ? null : SESSIONS.get(player.getUUID());
-        if (state == null || state.active.getCompletion().isDone()) return false;
+    public static boolean handleAutoAdvance(DialogueSession session) {
+        if (session == null) return false;
+        BridgeSession state = SESSIONS.get(session.getPlayer().getUUID());
+        if (state == null || state.arcSession != session || state.active.getCompletion().isDone()) return false;
 
         DialogueInput input = state.active.getActiveInput().getDialogueInput();
-        if (input instanceof DialogueTextInput) {
-            // Text is submitted through the Cobblemon packet from the client
-            // EditBox. Clicking the background must not submit an empty string.
-            return true;
+        if (!(input instanceof DialogueTextInput) && !(input instanceof DialogueOptionSetInput)) {
+            scheduleInput(state, "");
         }
-        scheduleInput(state, "");
         return true;
     }
 
-    /**
-     * Returns whether the Arc Quest session is the rendering session owned by
-     * this bridge. During Arc Quest's initial send, invokeStartDialogue has not
-     * returned yet, so the session is identified by the exact generated tree.
-     */
-    public static boolean owns(DialogueSession session) {
-        if (session == null || session.getPlayer() == null) return false;
+    public static boolean isHoldingNode(DialogueSession session) {
         BridgeSession state = SESSIONS.get(session.getPlayer().getUUID());
-        if (state == null || state.active.getCompletion().isDone()) return false;
-        return state.arcSession == session
-                || (state.arcSession == null && state.tree == session.getTree());
-    }
-
-    /** Returns whether a player's established Arc Quest session belongs to this bridge. */
-    public static boolean ownsPlayerSession(ServerPlayer player) {
-        if (player == null) return false;
-        BridgeSession state = SESSIONS.get(player.getUUID());
-        return state != null && state.arcSession != null
-                && !state.active.getCompletion().isDone();
-    }
-
-    /** Sends a node without loading Arc Quest's client-only S2C packet class. */
-    public static void sendNodeToClient(DialogueSession session, boolean openMode) {
-        if (session == null || session.getCurrentNode() == null) return;
-        Component speaker = session.processDialogueText(session.getCurrentNode().speaker());
-        if (speaker == null || speaker.getString().isBlank()) speaker = Component.empty();
-        Component text = ensureRenderableText(session.processDialogueText(session.getCurrentNode().text()));
-        List<org.arcadia.arc_quest.dialogue.api.DialogueChoice> visible = session.getVisibleChoices();
-        Component[] choices = new Component[visible.size()];
-        for (int i = 0; i < visible.size(); i++) choices[i] = session.processDialogueText(visible.get(i).text());
-        CompatDialoguePacket packet = new CompatDialoguePacket(
-                session.getTree().dialogueId(), speaker, text, choices,
-                session.getCurrentNode().isTerminal(),
-                !session.getCurrentNode().hasChoices() && session.getCurrentNode().autoNextId() != null,
-                session.getCurrentNode().delayMs(), session.getEntityId());
-        PacketDistributor.sendToPlayer(session.getPlayer(), packet);
-    }
-
-    public static void sendClose(ServerPlayer player) {
-        PacketDistributor.sendToPlayer(player, CompatDialoguePacket.closePacket());
-    }
-
-    /**
-     * Arc Quest 1.0 has shipped both two- and three-argument versions of this
-     * private method. Resolve the available signature at runtime so the
-     * compatibility mod does not fail during Mixin application or class load.
-     */
-    private static void sendNodeThroughArcQuest(DialogueSession session, boolean openMode) throws Exception {
-        DialogueSessionManager manager = DialogueSessionManager.INSTANCE;
-        Method method;
-        try {
-            method = DialogueSessionManager.class.getDeclaredMethod(
-                    "sendNodeToClient", DialogueSession.class, boolean.class, boolean.class);
-            method.setAccessible(true);
-            method.invoke(manager, session, openMode, true);
-        } catch (NoSuchMethodException legacy) {
-            method = DialogueSessionManager.class.getDeclaredMethod(
-                    "sendNodeToClient", DialogueSession.class, boolean.class);
-            method.setAccessible(true);
-            method.invoke(manager, session, openMode);
-        }
+        return state != null && state.arcSession == session && session.getCurrentNode() != null
+                && HOLDING_NODE.equals(session.getCurrentNode().nodeId());
     }
 
     /** Called when a LambdaAction from an Arc Quest choice is selected. */
     private static void scheduleInput(BridgeSession state, String value) {
         if (state == null) return;
         ServerPlayer player = state.active.getPlayerEntity();
-        player.server.execute(() -> {
-            if (SESSIONS.get(player.getUUID()) != state || state.active.getCompletion().isDone()) return;
-            ActiveInput input = state.active.getActiveInput();
-            UUID inputId = input.getInputId();
+        ActiveInput input = state.active.getActiveInput();
+        UUID inputId = input.getInputId();
+        defer(player, () -> {
+            if (SESSIONS.get(player.getUUID()) != state || state.active.getCompletion().isDone()
+                    || !inputId.equals(state.active.getActiveInput().getInputId())) return;
             input.handle(value);
             if (SESSIONS.get(player.getUUID()) == state
                     && !state.active.getCompletion().isDone()
@@ -252,18 +175,22 @@ public final class CobblemonDialogueBridge {
 
     /** Called by the Arc Quest manager mixin before it ends a session. */
     public static void arcSessionEnding(ServerPlayer player, DialogueSession session) {
-        if (player == null || session == null || REPLACING_ARC_SESSION.contains(player.getUUID())
-                || STOPPING_FROM_COBBLEMON.contains(player.getUUID())) return;
+        if (player == null || session == null) return;
         BridgeSession state = SESSIONS.get(player.getUUID());
         if (state == null || state.arcSession != session) return;
 
         // DialogueSessionManager removes its session after this hook. Deferring
         // the Cobblemon escape action avoids removing a replacement session
         // created by that action from inside the manager's own end method.
-        player.server.execute(() -> {
+        defer(player, () -> {
             if (SESSIONS.get(player.getUUID()) != state || state.active.getCompletion().isDone()) return;
             state.active.escape();
         });
+    }
+
+    private static void defer(ServerPlayer player, Runnable action) {
+        // execute() can run inline on the server thread, while Arc Quest is still changing nodes.
+        player.server.tell(new TickTask(player.server.getTickCount(), action));
     }
 
     public static void logout(ServerPlayer player) {
@@ -295,12 +222,7 @@ public final class CobblemonDialogueBridge {
             result.append(componentOf(line, active));
             first = false;
         }
-        return ensureRenderableText(result);
-    }
-
-    /** Arc Quest assumes every rendered dialogue body has at least one wrapped line. */
-    private static Component ensureRenderableText(Component text) {
-        return text == null || text.getString().isBlank() ? Component.literal(" ") : text;
+        return result;
     }
 
     private static Component pageSpeaker(DialoguePage page, ActiveDialogue active) {
@@ -361,7 +283,7 @@ public final class CobblemonDialogueBridge {
                     .speaker("").text(" ").autoNext(HOLDING_NODE).delay(Integer.MAX_VALUE).build();
             DialogueNode holding = DialogueNode.builder(HOLDING_NODE)
                     .speaker("").text(" ").autoNext(HOLDING_NODE).delay(Integer.MAX_VALUE).build();
-            return new DialogueTree("cobblemonnpcarcquestcompat:bridge/" + active.getDialogueId(),
+            return new DialogueTree(CobblemonNpcArcQuestCompatMod.bridgeDialogueId(active.getDialogueId()),
                     org.arcadia.arc_quest.dialogue.api.DialogueText.literal(" "), "page_0",
                     Map.of("page_0", empty, HOLDING_NODE, holding), null);
         }
@@ -422,12 +344,13 @@ public final class CobblemonDialogueBridge {
                 .build();
         nodes.put(HOLDING_NODE, holding);
 
-        return new DialogueTree("cobblemonnpcarcquestcompat:bridge/" + active.getDialogueId(),
+        return new DialogueTree(CobblemonNpcArcQuestCompatMod.bridgeDialogueId(active.getDialogueId()),
                 org.arcadia.arc_quest.dialogue.api.DialogueText.literal(" "),
                 pageNodes.get(pages.get(Math.max(0, Math.min(pages.size() - 1, active.getCurrentPageIndex())))), nodes, null);
     }
 
     private static BridgeSession findSession(ActiveDialogue active) {
-        return SESSIONS.get(active.getPlayerEntity().getUUID());
+        BridgeSession state = SESSIONS.get(active.getPlayerEntity().getUUID());
+        return state != null && state.active == active ? state : null;
     }
 }

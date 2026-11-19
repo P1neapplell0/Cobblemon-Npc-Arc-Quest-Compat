@@ -10,9 +10,11 @@ group = mod_group_id
 
 repositories {
     mavenLocal()
-    flatDir { dirs 'libs', '../CobblemonEbonyPhantomCore/libs' }
-    maven { url = uri('../CobblemonEbonyPhantomCore/libs-maven') }
-    maven { url = 'https://maven.createmod.net' }
+    mavenCentral()
+    maven {
+        url = 'https://thedarkcolour.github.io/KotlinForForge/'
+        content { includeGroup 'thedarkcolour' }
+    }
 }
 
 base {
@@ -99,36 +101,18 @@ sourceSets.main.resources { srcDir 'src/generated/resources' }
 
 
 dependencies {
-    // These are the same local development artifacts used by the reference project.
-    implementation 'libs:kotlinforforge:5.12.0-all'
-    implementation 'libs:Cobblemon-neoforge-1.7.3+1.21.1'
-    implementation 'libs:arc_quest-1.21.1-1.0'
+    implementation files("libs/Cobblemon-neoforge-${cobblemon_version}+${minecraft_version}.jar")
+    // Arc Quest bundles the Ponder and Flywheel versions it needs.
+    implementation files("libs/arc_quest-neoforge${minecraft_version}-${arc_quest_version}.jar")
 
-    // Arc Quest's required runtime dependency.
-    implementation "net.createmod.ponder:Ponder-NeoForge-${minecraft_version}:1.0.64"
-    compileOnly "dev.engine-room.flywheel:flywheel-neoforge-api-${minecraft_version}:1.0.6"
-    runtimeOnly "dev.engine-room.flywheel:flywheel-neoforge-${minecraft_version}:1.0.6"
-
-    // Example mod dependency with JEI
-    // The JEI API is declared for compile time use, while the full JEI artifact is used at runtime
-    // compileOnly "mezz.jei:jei-${mc_version}-common-api:${jei_version}"
-    // compileOnly "mezz.jei:jei-${mc_version}-forge-api:${jei_version}"
-    // runtimeOnly "mezz.jei:jei-${mc_version}-forge:${jei_version}"
-
-    // Example mod dependency using a mod jar from ./libs with a flat dir repository
-    // This maps to ./libs/coolmod-${mc_version}-${coolmod_version}.jar
-    // The group id is ignored when searching -- in this case, it is "blank"
-    // implementation "blank:coolmod-${mc_version}:${coolmod_version}"
-
-    // Example mod dependency using a file as dependency
-    // implementation files("libs/coolmod-${mc_version}-${coolmod_version}.jar")
-
-    // Example project dependency using a sister or child project:
-    // implementation project(":myproject")
-
-    // For more info:
-    // http://www.gradle.org/docs/current/userguide/artifact_dependencies_tutorial.html
-    // http://www.gradle.org/docs/current/userguide/dependency_management.html
+    def localKotlinForForge = files("libs/kotlinforforge-${kotlinforforge_version}-all.jar",
+            "../CobblemonEbonyPhantomCore/libs/kotlinforforge-${kotlinforforge_version}-all.jar")
+            .find { it.isFile() }
+    if (localKotlinForForge != null) {
+        implementation files(localKotlinForForge)
+    } else {
+        implementation "thedarkcolour:kotlinforforge-neoforge:${kotlinforforge_version}"
+    }
 }
 
 // This block of code expands all declared replace properties in the specified resource targets.
@@ -144,7 +128,9 @@ var generateModMetadata = tasks.register("generateModMetadata", ProcessResources
                              mod_license            : mod_license,
                              mod_version            : mod_version,
                              mod_authors            : mod_authors,
-                             mod_description        : mod_description]
+                             mod_description        : mod_description,
+                             cobblemon_version      : cobblemon_version,
+                             arc_quest_version      : arc_quest_version]
     inputs.properties replaceProperties
     expand replaceProperties
     from "src/main/templates"

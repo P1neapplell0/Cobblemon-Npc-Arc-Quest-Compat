@@ -13,6 +13,6 @@ import org.spongepowered.asm.mixin.injection.Inject;
 public abstract class CobblemonDialogueClosedHandlerMixin {
     @Inject(method = "handle(Lcom/cobblemon/mod/common/net/messages/client/dialogue/DialogueClosedPacket;Lnet/minecraft/client/Minecraft;)V", at = @At("HEAD"))
     private void cobblemonNpcArcQuestCompat$close(DialogueClosedPacket packet, Minecraft client, CallbackInfo ci) {
-        CobblemonDialogueClientState.clear();
+        CobblemonDialogueClientState.clear(packet.getDialogueId());
     }
 }

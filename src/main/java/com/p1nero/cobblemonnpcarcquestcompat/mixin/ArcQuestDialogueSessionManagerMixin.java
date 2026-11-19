@@ -2,7 +2,6 @@ package com.p1nero.cobblemonnpcarcquestcompat.mixin;
 
 import com.p1nero.cobblemonnpcarcquestcompat.bridge.CobblemonDialogueBridge;
 import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.fml.loading.FMLEnvironment;
 import org.arcadia.arc_quest.dialogue.runtime.DialogueSession;
 import org.arcadia.arc_quest.dialogue.runtime.DialogueSessionManager;
 import org.spongepowered.asm.mixin.Mixin;
@@ -12,38 +11,24 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(DialogueSessionManager.class)
 public abstract class ArcQuestDialogueSessionManagerMixin {
-    @Inject(method = "sendNodeToClient(Lorg/arcadia/arc_quest/dialogue/runtime/DialogueSession;ZZ)V",
-            at = @At("HEAD"), cancellable = true, require = 0)
-    private void cobblemonNpcArcQuestCompat$sendNodeWithTranscript(DialogueSession session, boolean openMode,
-                                                                    boolean includeTranscript, CallbackInfo ci) {
-        cancelDedicatedNodeSend(session, openMode, ci);
+    @Inject(method = "sendNodeToClient", at = @At("HEAD"), cancellable = true)
+    private void cobblemonNpcArcQuestCompat$skipHoldingNode(DialogueSession session, boolean openMode,
+                                                          boolean triggerNodeEntry, CallbackInfo ci) {
+        // Wait for Cobblemon to produce the actual next page instead of displaying a placeholder.
+        if (CobblemonDialogueBridge.isHoldingNode(session)) ci.cancel();
     }
 
-    private void cancelDedicatedNodeSend(DialogueSession session, boolean openMode, CallbackInfo ci) {
-        if (FMLEnvironment.dist.isDedicatedServer()
-                && CobblemonDialogueBridge.owns(session)) {
-            CobblemonDialogueBridge.sendNodeToClient(session, openMode);
-            ci.cancel();
-        }
-    }
-
-    @Inject(method = "sendClose", at = @At("HEAD"), cancellable = true)
-    private void cobblemonNpcArcQuestCompat$sendClose(ServerPlayer player, CallbackInfo ci) {
-        if (FMLEnvironment.dist.isDedicatedServer()
-                && CobblemonDialogueBridge.ownsPlayerSession(player)) {
-            CobblemonDialogueBridge.sendClose(player);
-            ci.cancel();
-        }
-    }
-
-    @Inject(method = "handleAutoAdvance", at = @At("HEAD"), cancellable = true)
+    // The packet-facing overload validates session ID, revision and epoch before calling this one.
+    @Inject(method = "handleAutoAdvance(Lnet/minecraft/server/level/ServerPlayer;)V",
+            at = @At("HEAD"), cancellable = true)
     private void cobblemonNpcArcQuestCompat$auto(ServerPlayer player, CallbackInfo ci) {
-        if (CobblemonDialogueBridge.handleAutoAdvance(player)) ci.cancel();
+        DialogueSession session = ((DialogueSessionManager) (Object) this).getSession(player);
+        if (CobblemonDialogueBridge.handleAutoAdvance(session)) ci.cancel();
     }
 
-    @Inject(method = "endDialogue", at = @At("HEAD"))
-    private void cobblemonNpcArcQuestCompat$end(ServerPlayer player, CallbackInfo ci) {
-        DialogueSession session = ((DialogueSessionManager) (Object) this).getSession(player);
+    @Inject(method = "endDialogue(Lnet/minecraft/server/level/ServerPlayer;Lorg/arcadia/arc_quest/dialogue/runtime/DialogueSession;)V",
+            at = @At("HEAD"))
+    private void cobblemonNpcArcQuestCompat$end(ServerPlayer player, DialogueSession session, CallbackInfo ci) {
         CobblemonDialogueBridge.arcSessionEnding(player, session);
     }
 

@@ -16,6 +16,6 @@ public interface DialogueSessionManagerAccessors {
     DialogueSession invokeStartDialogue(ServerPlayer player, Entity npc, DialogueTree tree,
                                         DialogueContext context, NpcInteractionPolicy policy);
 
-    @Invoker("sendClose")
-    void invokeSendClose(ServerPlayer player);
+    @Invoker("sendNodeToClient")
+    void invokeSendNodeToClient(DialogueSession session, boolean openMode, boolean triggerNodeEntry);
 }

@@ -75,14 +75,14 @@ side = "BOTH"
 [[dependencies."${mod_id}"]]
 modId = "cobblemon"
 type = "required"
-versionRange = "[1.7.3,1.8)"
+versionRange = "[${cobblemon_version},1.9)"
 ordering = "AFTER"
 side = "BOTH"
 
 [[dependencies."${mod_id}"]]
 modId = "arc_quest"
 type = "required"
-versionRange = "[1.0,)"
+versionRange = "[${arc_quest_version},1.1)"
 ordering = "AFTER"
 side = "BOTH"
 

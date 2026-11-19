@@ -8,6 +8,7 @@ import com.cobblemon.mod.common.api.molang.ExpressionLike;
 import com.cobblemon.mod.common.api.molang.MoLangFunctions;
 import com.cobblemon.mod.common.client.gui.dialogue.DialogueScreen;
 import com.cobblemon.mod.common.util.MoLangExtensionsKt;
+import com.p1nero.cobblemonnpcarcquestcompat.CobblemonNpcArcQuestCompatMod;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -21,14 +22,14 @@ import java.util.function.Function;
 /** Client-side copy of the input token from Cobblemon's suppressed packet. */
 public final class CobblemonDialogueClientState {
     private static final Logger LOGGER = LoggerFactory.getLogger("CobblemonNpcArcQuestCompat");
-    private static volatile boolean active;
-    private static volatile UUID textInputId;
+    private static UUID dialogueId;
+    private static UUID textInputId;
 
     private CobblemonDialogueClientState() {
     }
 
     public static void capture(DialogueOpenedPacket packet) {
-        active = true;
+        dialogueId = packet.getDialogueDTO().getDialogueId();
         DialogueInputDTO input = packet.getDialogueDTO().getDialogueInput();
         if (input != null && input.getInputType() == DialogueInputDTO.InputType.TEXT) {
             textInputId = input.getInputId();
@@ -83,20 +84,17 @@ public final class CobblemonDialogueClientState {
         MoLangFunctions.INSTANCE.addFunctions(runtime.getEnvironment().query, resolved);
     }
 
-    public static void clear() {
-        active = false;
-        textInputId = null;
+    public static void clear(UUID closedDialogueId) {
+        if (closedDialogueId != null && closedDialogueId.equals(dialogueId)) {
+            dialogueId = null;
+            textInputId = null;
+        }
     }
 
-    public static boolean isActive() {
-        return active;
-    }
-
-    public static boolean hasTextInput() {
-        return textInputId != null;
-    }
-
-    public static UUID textInputId() {
+    public static UUID textInputId(String arcDialogueId) {
+        if (dialogueId == null || !CobblemonNpcArcQuestCompatMod.bridgeDialogueId(dialogueId).equals(arcDialogueId)) {
+            return null;
+        }
         return textInputId;
     }
 }
